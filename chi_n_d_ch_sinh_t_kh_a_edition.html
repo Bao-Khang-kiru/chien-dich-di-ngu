@@ -1,0 +1,621 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Siêu Phẩm Hành Động... ủa khoan</title>
+    <style>
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background-color: #000; overflow: hidden;
+            font-family: 'Courier New', Courier, monospace;
+            touch-action: none; 
+            user-select: none;
+            -webkit-user-select: none;
+        }
+        canvas { display: block; }
+        
+        /* UI container chính */
+        #ui {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: #fff; text-align: center; pointer-events: none;
+            text-shadow: 0 0 10px #0ff; width: 90%; z-index: 20;
+        }
+        h1 {
+            font-size: clamp(2rem, 8vw, 4rem); margin-bottom: 10px;
+            letter-spacing: 2px; animation: glitch 1s infinite;
+        }
+        p { font-size: clamp(1rem, 4vw, 1.5rem); animation: pulse 1.5s infinite; }
+        
+        @keyframes glitch {
+            0% { text-shadow: 2px 0 red, -2px 0 blue; }
+            50% { text-shadow: -2px 0 red, 2px 0 blue; }
+            100% { text-shadow: 2px 0 red, -2px 0 blue; }
+        }
+        @keyframes pulse { 0%, 100% { opacity: 1; } 50% { opacity: 0.3; } }
+        
+        /* Hiệu ứng Overlay */
+        #glitch-overlay, #damage-overlay {
+            position: absolute; top: 0; left: 0; width: 100%; height: 100%;
+            pointer-events: none; display: none; z-index: 10;
+        }
+        #glitch-overlay { background: rgba(255, 255, 255, 0.05); }
+        #damage-overlay {
+            background: radial-gradient(circle, transparent 50%, rgba(255,0,0,0.4) 100%);
+            opacity: 0; transition: opacity 0.1s;
+        }
+
+        /* Nút Chơi Lại */
+        #restart-btn {
+            position: absolute;
+            bottom: 20%;
+            left: 50%;
+            transform: translateX(-50%);
+            padding: 15px 40px;
+            font-size: 1.2rem;
+            font-weight: bold;
+            color: #fff;
+            background: rgba(255, 255, 255, 0.1);
+            border: 2px solid #fff;
+            border-radius: 30px;
+            cursor: pointer;
+            outline: none;
+            display: none; /* Ẩn mặc định */
+            z-index: 30;
+            transition: all 0.3s ease;
+            text-shadow: 0 0 5px #fff;
+            box-shadow: 0 0 15px rgba(255, 255, 255, 0.5);
+            pointer-events: auto; /* Cho phép click */
+        }
+        #restart-btn:hover {
+            background: #fff;
+            color: #000;
+            box-shadow: 0 0 30px #fff;
+        }
+        #restart-btn:active {
+            transform: translateX(-50%) scale(0.95);
+        }
+    </style>
+</head>
+<body>
+
+    <div id="ui">
+        <h1>NEON OVERDRIVE</h1>
+        <p>Chạm màn hình để hủy diệt!</p>
+    </div>
+    
+    <div id="glitch-overlay"></div>
+    <div id="damage-overlay" style="display: block;"></div>
+    
+    <button id="restart-btn">Chơi Lại (Báo Thù)</button>
+
+    <canvas id="gameCanvas"></canvas>
+
+<script>
+    const canvas = document.getElementById('gameCanvas');
+    const ctx = canvas.getContext('2d');
+    const ui = document.getElementById('ui');
+    const glitchOverlay = document.getElementById('glitch-overlay');
+    const damageOverlay = document.getElementById('damage-overlay');
+    const restartBtn = document.getElementById('restart-btn');
+
+    let cw = canvas.width = window.innerWidth;
+    let ch = canvas.height = window.innerHeight;
+
+    window.addEventListener('resize', () => {
+        cw = canvas.width = window.innerWidth;
+        ch = canvas.height = window.innerHeight;
+    });
+
+    let state = 'start';
+    let gameTime = 0;
+    let score = 0;
+    let shake = 0;
+    let weaponLevel = 1;
+    let endMessage = [];
+    
+    let isGodMode = false;
+
+    let player = { 
+        x: cw/2, y: ch - 150, size: 15, 
+        color: '#0ff', hp: 100, maxHp: 100, invulTime: 0 
+    };
+    
+    let bullets = [];
+    let enemies = [];
+    let particles = [];
+    let floatingTexts = [];
+    let boss = null;
+
+    function handlePointerMove(e) {
+        if(['playing', 'warning', 'overload', 'boss'].includes(state)) {
+            player.x = e.clientX;
+            player.y = e.pointerType === 'touch' ? e.clientY - 50 : e.clientY; 
+        }
+    }
+
+    function initGame() {
+        ui.style.display = 'none';
+        restartBtn.style.display = 'none';
+        state = 'playing';
+        gameTime = 0; 
+        score = 0; 
+        
+        bullets = []; enemies = []; particles = []; floatingTexts = [];
+        boss = null;
+        crtProgress = 0;
+        starOpacity = 0;
+        weaponLevel = isGodMode ? 3 : 1; 
+
+        if(isGodMode) {
+            player.maxHp = 9999;
+            player.hp = 9999;
+            player.color = '#ff0'; 
+            createFloatingText(cw/2, ch/2, "GOD MODE ACTIVATED", "#ff0", 30);
+        } else {
+            player.maxHp = 100;
+            player.hp = 100;
+            player.color = '#0ff';
+        }
+    }
+
+    window.addEventListener('pointermove', handlePointerMove);
+    window.addEventListener('pointerdown', (e) => {
+        if(state === 'start') {
+            initGame();
+        }
+        handlePointerMove(e);
+    });
+
+    restartBtn.addEventListener('click', () => {
+        isGodMode = true; 
+        initGame();
+    });
+
+    function checkCollision(x1, y1, r1, x2, y2, r2) {
+        if (Math.abs(x1 - x2) > r1 + r2) return false;
+        if (Math.abs(y1 - y2) > r1 + r2) return false;
+        return Math.hypot(x1 - x2, y1 - y2) < r1 + r2;
+    }
+
+    function takeDamage(amount) {
+        if (player.invulTime > 0) return;
+        player.hp -= amount;
+        player.invulTime = 30;
+        shake += isGodMode ? 2 : 10; 
+        
+        damageOverlay.style.opacity = 1;
+        setTimeout(() => damageOverlay.style.opacity = 0, 150);
+
+        // --- CƠ CHẾ CÀ KHỊA BAY LÊN ---
+        // Thêm câu khịa khác nhau tùy việc có đang dùng God Mode hay không
+        let taunts = isGodMode 
+            ? ["hack cũng trúng đạn à?", "phản xạ chậm v :))", "gà :>"] 
+            : ["gà", "non", "trình lỏ thía", "mù à?", "hảo né =))"];
+            
+        let randomTaunt = taunts[Math.floor(Math.random() * taunts.length)];
+        let offsetX = (Math.random() - 0.5) * 80; // Nhảy tản ra hai bên
+        createFloatingText(player.x + offsetX, player.y - 30, randomTaunt, "#ff3333", 22);
+
+        if (player.hp <= 0) triggerGameOver();
+    }
+
+    function triggerGameOver() {
+        state = 'gameover';
+        createExplosion(player.x, player.y, player.color, 50);
+        setTimeout(() => {
+            endMessage = ["GAME OVER", "Chơi dở thế này", "thì đi ngủ sớm cho khỏe đê🐧", "Gàaaaaaaaaa"];
+            state = 'goodnight';
+            showRestartButton();
+        }, 1500);
+    }
+
+    function triggerVictory() {
+        state = 'victory';
+        score += 50000;
+        createExplosion(boss.x, boss.y, '#f00', 100);
+        boss = null;
+        
+        setTimeout(() => {
+            state = 'crt_off';
+            if(isGodMode) {
+                endMessage = [
+                    "Ù wao win rầu này đỉnh thía :>", 
+                    "Đúng là chồng em mà", 
+		    "Ngủ ngon nhoa", 
+                    "mèo MEO",
+		    
+                    "(Chơi ăn gian mà cũng tự hào đồ đó)"
+                ];
+            } else {
+                endMessage = [
+                    "CHÚC MỪNG!", 
+                    "[Achievement: Neon Survivor]", 
+                    "Uầy đ-đỉnh vậy. win luôn á!!!", 
+                    "Đúng là chồng iu của em mòa, tối nay thưởng mới được! :3"
+                ];
+            }
+            setTimeout(() => {
+                state = 'goodnight';
+                if(!isGodMode) showRestartButton(); 
+            }, 1000);
+        }, 2000);
+    }
+
+    function showRestartButton() {
+        setTimeout(() => {
+            restartBtn.style.display = 'block';
+        }, 2000); 
+    }
+
+    function spawnEnemy(isFast = false) {
+        const size = Math.random() * 15 + 10;
+        enemies.push({
+            x: Math.random() * cw, y: -50, size: size,
+            hp: size * 2.5 * (weaponLevel >= 2 ? 1.5 : 1),
+            speed: (Math.random() * 4 + 3 + (gameTime / 600)) * (isFast ? 1.5 : 1),
+            color: `hsl(${Math.random() * 60}, 100%, 50%)`,
+            active: true
+        });
+    }
+
+    function createExplosion(x, y, color, count) {
+        let adjustedCount = Math.floor(count * (cw < 600 ? 0.6 : 1)) || 1; 
+        for(let i=0; i<adjustedCount; i++) {
+            particles.push({
+                x, y, vx: (Math.random() - 0.5) * 15, vy: (Math.random() - 0.5) * 15,
+                life: 1, decay: Math.random() * 0.04 + 0.02,
+                color, size: Math.random() * 4 + 1, active: true
+            });
+        }
+        shake += count * 0.1;
+    }
+
+    function createFloatingText(x, y, text, color, fontSize = 20) {
+        floatingTexts.push({ x, y, text, color, life: 1, vy: -1.5, fontSize: cw < 600 ? fontSize * 0.8 : fontSize, active: true });
+    }
+
+    let crtProgress = 0;
+    let starOpacity = 0;
+    let stars = Array.from({length: 60}).map(() => ({
+        x: Math.random() * cw, y: Math.random() * ch, size: Math.random() * 2.5, twinkle: Math.random() * 0.05
+    }));
+
+    // Timeline
+    const T_WARNING = 60 * 10;   
+    const T_OVERLOAD = 60 * 20;  
+    const T_BOSS = 60 * 30;      
+    const T_END = 60 * 45; 
+
+    function update() {
+        if(state === 'crt_off' || state === 'goodnight' || state === 'gameover') {
+            particles.forEach(p => { p.x += p.vx; p.y += p.vy; p.life -= p.decay; if(p.life<=0) p.active = false; });
+            particles = particles.filter(p => p.active);
+            return;
+        }
+
+        if (state === 'victory') return; 
+
+        gameTime++;
+        if (player.invulTime > 0) player.invulTime--;
+
+        let fireRate = isGodMode ? 2 : 4; 
+        if(gameTime % fireRate === 0 && ['playing', 'warning', 'overload', 'boss'].includes(state)) {
+            
+            if(weaponLevel === 1) {
+                bullets.push({x: player.x, y: player.y, vx: 0, vy: -20, size: 5, color: '#0ff', type: 'player', dmg: 25, active: true});
+                bullets.push({x: player.x, y: player.y, vx: -3, vy: -19, size: 5, color: '#0ff', type: 'player', dmg: 25, active: true});
+                bullets.push({x: player.x, y: player.y, vx: 3, vy: -19, size: 5, color: '#0ff', type: 'player', dmg: 25, active: true});
+            } else if (weaponLevel === 2) {
+                bullets.push({x: player.x, y: player.y, vx: 0, vy: -20, size: 5, color: '#0ff', type: 'player', dmg: 40, active: true});
+                bullets.push({x: player.x, y: player.y, vx: -3, vy: -19, size: 5, color: '#0ff', type: 'player', dmg: 40, active: true});
+                bullets.push({x: player.x, y: player.y, vx: 3, vy: -19, size: 5, color: '#0ff', type: 'player', dmg: 40, active: true});
+                bullets.push({x: player.x, y: player.y, vx: -6, vy: -17, size: 6, color: '#fff', type: 'player', dmg: 50, active: true});
+                bullets.push({x: player.x, y: player.y, vx: 6, vy: -17, size: 6, color: '#fff', type: 'player', dmg: 50, active: true});
+            } else if (weaponLevel === 3) {
+                for(let i = -5; i <= 5; i++) {
+                    bullets.push({
+                        x: player.x, y: player.y, 
+                        vx: i * 2, vy: -25 + Math.abs(i), 
+                        size: 8, color: '#ff0', type: 'player', dmg: 500, active: true
+                    });
+                }
+            }
+        }
+
+        if(gameTime === T_WARNING) state = 'warning';
+        if(gameTime === T_OVERLOAD) {
+            state = 'overload'; 
+            if(!isGodMode) {
+                weaponLevel = 2;
+                createFloatingText(cw/2, ch/2, "WEAPON UPGRADE!", "#0ff", 40);
+                player.hp = Math.min(player.hp + 50, player.maxHp); 
+            }
+        }
+        if(gameTime === T_BOSS) {
+            state = 'boss';
+            let bossHp = isGodMode ? 100000 : 45000;
+            boss = { x: cw/2, y: -200, targetY: 150, hp: bossHp, maxHp: bossHp, size: cw * 0.15, charge: 0 };
+        }
+        if(gameTime === T_END && state === 'boss') {
+            state = 'crt_off';
+            glitchOverlay.style.display = 'none';
+            endMessage = ["Quá khuya rồi.", "Thế giới này", "để mai cứu cũng được.", "... Ngủ ngon nhó chồng iu :3 ..."];
+            setTimeout(() => { 
+                state = 'goodnight'; 
+                showRestartButton(); 
+            }, 900);
+        }
+
+        let spawnRate = state === 'overload' ? 5 : (state === 'warning' ? 10 : 20);
+        if(isGodMode) spawnRate = 2; 
+        if(state !== 'boss' && gameTime % spawnRate === 0) spawnEnemy(state === 'overload');
+
+        if(boss) {
+            boss.y += (boss.targetY - boss.y) * 0.05;
+            boss.charge += 0.011; 
+            shake = boss.charge * 8; 
+            
+            if(gameTime % (isGodMode ? 4 : 8) === 0) { 
+                for(let i=0; i<10; i++) {
+                    let angle = (i * Math.PI / 5) + (gameTime * 0.1);
+                    bullets.push({
+                        x: boss.x, y: boss.y, vx: Math.cos(angle)*5, vy: Math.sin(angle)*5,
+                        size: 6, color: '#f0f', type: 'enemy', dmg: 15, active: true
+                    });
+                }
+            }
+            if (checkCollision(player.x, player.y, player.size, boss.x, boss.y, boss.size)) {
+                takeDamage(5); // Boss húc đau hơn xíu
+            }
+        }
+
+        bullets.forEach(b => {
+            if (!b.active) return;
+            b.x += b.vx; b.y += b.vy;
+            if(b.y < -50 || b.y > ch + 50 || b.x < -50 || b.x > cw + 50) { b.active = false; return; }
+
+            if(b.type === 'player') {
+                if (boss && checkCollision(b.x, b.y, b.size, boss.x, boss.y, boss.size)) {
+                    boss.hp -= b.dmg;
+                    b.active = false;
+                    createExplosion(b.x, b.y, '#fff', isGodMode ? 1 : 2); 
+                    score += 50;
+                    if (boss.hp <= 0) triggerVictory();
+                    return;
+                }
+                for(let e of enemies) {
+                    if (!e.active) continue;
+                    if (checkCollision(b.x, b.y, b.size, e.x, e.y, e.size)) {
+                        e.hp -= b.dmg;
+                        b.active = false; 
+                        if(!isGodMode) createExplosion(b.x, b.y, '#ff0', 2);
+                        if(e.hp <= 0) {
+                            e.active = false;
+                            createExplosion(e.x, e.y, e.color, weaponLevel >= 2 ? 15 : 10);
+                            score += (weaponLevel >= 2 ? 2500 : 1000);
+                        }
+                        break; 
+                    }
+                }
+            } else if (b.type === 'enemy') {
+                if (checkCollision(b.x, b.y, b.size, player.x, player.y, player.size)) {
+                    takeDamage(b.dmg);
+                    b.active = false;
+                }
+            }
+        });
+
+        enemies.forEach(e => {
+            if (!e.active) return;
+            e.y += e.speed;
+            if(e.y > ch + 50) { e.active = false; return; }
+            if (checkCollision(e.x, e.y, e.size, player.x, player.y, player.size)) {
+                takeDamage(20);
+                e.active = false;
+                createExplosion(e.x, e.y, e.color, 15);
+            }
+        });
+
+        particles.forEach(p => {
+            p.x += p.vx; p.y += p.vy; p.life -= p.decay;
+            if(p.life <= 0) p.active = false;
+        });
+
+        floatingTexts.forEach(ft => {
+            ft.y += ft.vy; ft.life -= 0.02;
+            if(ft.life <= 0) ft.active = false;
+        });
+
+        bullets = bullets.filter(b => b.active);
+        enemies = enemies.filter(e => e.active);
+        particles = particles.filter(p => p.active);
+        floatingTexts = floatingTexts.filter(ft => ft.active);
+
+        shake *= 0.85;
+    }
+
+    function draw() {
+        if(['start', 'playing', 'warning', 'overload', 'boss', 'gameover'].includes(state)) {
+            ctx.fillStyle = state === 'overload' ? 'rgba(0, 0, 0, 0.4)' : 'rgba(0, 0, 0, 0.3)';
+            ctx.fillRect(0, 0, cw, ch);
+        }
+
+        ctx.save();
+        if(shake > 0.5) ctx.translate((Math.random()-0.5)*shake, (Math.random()-0.5)*shake);
+
+        if(['playing', 'warning', 'overload', 'boss'].includes(state)) {
+            
+            if(state === 'warning' && Math.floor(gameTime / 15) % 2 === 0) {
+                ctx.fillStyle = 'rgba(255, 0, 0, 0.15)'; ctx.fillRect(0, 0, cw, ch);
+                ctx.fillStyle = 'red'; ctx.font = `bold ${cw * 0.15}px Arial`; ctx.textAlign = 'center';
+                ctx.fillText("WARNING", cw/2, ch/2);
+            }
+
+            if(state === 'overload') {
+                ctx.fillStyle = `rgba(0, 255, 255, 0.3)`; ctx.font = `bold ${cw * 0.12}px Arial`; ctx.textAlign = 'center';
+                ctx.fillText("OVERLOAD", cw/2, (gameTime*6) % (ch+200) - 100);
+            }
+
+            if(boss) {
+                ctx.shadowBlur = 20; ctx.shadowColor = '#f00';
+                ctx.fillStyle = '#111'; ctx.strokeStyle = '#f00'; ctx.lineWidth = 6;
+                ctx.beginPath(); ctx.arc(boss.x, boss.y, boss.size, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+                ctx.fillStyle = '#f00'; ctx.beginPath();
+                ctx.arc(boss.x, boss.y, boss.size * 0.3 + Math.sin(gameTime*0.2)*5, 0, Math.PI*2); ctx.fill();
+
+                let energyRadius = boss.charge * cw; 
+                ctx.fillStyle = `rgba(255, ${255 - boss.charge*80}, 0, ${Math.min(boss.charge, 0.8)})`;
+                ctx.beginPath(); ctx.arc(boss.x, boss.y + boss.size, energyRadius, 0, Math.PI * 2); ctx.fill();
+            }
+
+            bullets.forEach(b => {
+                ctx.shadowBlur = b.type === 'player' ? (isGodMode ? 15 : 8) : 4; 
+                ctx.shadowColor = b.color; ctx.fillStyle = b.color;
+                ctx.beginPath(); ctx.arc(b.x, b.y, b.size, 0, Math.PI*2); ctx.fill();
+            });
+
+            enemies.forEach(e => {
+                ctx.shadowBlur = 8; ctx.shadowColor = e.color; ctx.fillStyle = e.color;
+                ctx.save(); ctx.translate(e.x, e.y); ctx.rotate(gameTime * 0.1);
+                ctx.fillRect(-e.size, -e.size, e.size*2, e.size*2); ctx.restore();
+            });
+        }
+
+        particles.forEach(p => {
+            ctx.globalAlpha = p.life; ctx.fillStyle = p.color; ctx.shadowBlur = 0;
+            ctx.fillRect(p.x, p.y, p.size, p.size); ctx.globalAlpha = 1;
+        });
+
+        // Vẽ Player
+        if (state !== 'gameover' && state !== 'crt_off' && state !== 'goodnight') {
+            if (player.invulTime === 0 || Math.floor(gameTime / 3) % 2 === 0) {
+                ctx.shadowBlur = isGodMode ? 30 : 15; 
+                ctx.shadowColor = player.color; 
+                ctx.fillStyle = isGodMode ? '#fff' : '#fff'; 
+                
+                if(isGodMode) {
+                    ctx.beginPath();
+                    ctx.arc(player.x, player.y, player.size * 2 + Math.sin(gameTime*0.5)*5, 0, Math.PI*2);
+                    ctx.fillStyle = 'rgba(255, 255, 0, 0.3)';
+                    ctx.fill();
+                    ctx.fillStyle = '#fff';
+                }
+
+                ctx.beginPath();
+                ctx.moveTo(player.x, player.y - player.size*1.5);
+                ctx.lineTo(player.x + player.size, player.y + player.size);
+                ctx.lineTo(player.x, player.y + player.size*0.5); 
+                ctx.lineTo(player.x - player.size, player.y + player.size);
+                ctx.closePath(); ctx.fill();
+            }
+        }
+
+        ctx.shadowBlur = 0; ctx.textAlign = 'center';
+        floatingTexts.forEach(ft => {
+            ctx.globalAlpha = ft.life; 
+            ctx.fillStyle = ft.color; 
+            // Cà khịa màu đỏ in nghiêng đậm, các text khác bình thường
+            if(ft.color === "#ff3333") {
+                ctx.font = `bold italic ${ft.fontSize}px "Segoe UI", Arial`;
+            } else {
+                ctx.font = `bold ${ft.fontSize}px Courier New`;
+            }
+            ctx.fillText(ft.text, ft.x, ft.y);
+        });
+        ctx.globalAlpha = 1;
+
+        // UI HUD
+        if(['playing', 'warning', 'overload', 'boss'].includes(state)) {
+            ctx.fillStyle = '#fff'; ctx.font = 'bold 16px Courier New'; ctx.textAlign = 'left';
+            ctx.fillText(`SCORE: ${score}`, 10, 30);
+            
+            if(isGodMode) {
+                ctx.fillStyle = '#ff0';
+                ctx.fillText("HP: BẤT TỬ \u221E", 10, 55); 
+            } else {
+                ctx.fillStyle = '#f00'; ctx.fillRect(10, 45, 100, 10);
+                ctx.fillStyle = '#0f0'; ctx.fillRect(10, 45, Math.max(0, player.hp), 10);
+                ctx.strokeStyle = '#fff'; ctx.strokeRect(10, 45, 100, 10);
+            }
+            
+            if(boss) {
+                let barWidth = cw * 0.8; let barX = (cw - barWidth) / 2;
+                ctx.fillStyle = '#333'; ctx.fillRect(barX, ch - 30, barWidth, 10);
+                ctx.fillStyle = '#f00'; ctx.fillRect(barX, ch - 30, Math.max(0, barWidth * (boss.hp / boss.maxHp)), 10);
+                ctx.strokeStyle = '#fff'; ctx.strokeRect(barX, ch - 30, barWidth, 10);
+            }
+        }
+        
+        ctx.restore();
+
+        // Tắt TV Effect
+        if(state === 'crt_off') {
+            crtProgress += 0.04; ctx.fillStyle = '#000';
+            if(crtProgress < 1) {
+                let rectHeight = (ch / 2) * crtProgress;
+                ctx.fillRect(0, 0, cw, rectHeight); ctx.fillRect(0, ch - rectHeight, cw, rectHeight);
+            } else if (crtProgress < 1.4) {
+                ctx.fillRect(0, 0, cw, ch);
+                let width = cw * (1.4 - crtProgress) * 2.5;
+                ctx.fillStyle = '#fff'; ctx.shadowBlur = 20; ctx.shadowColor = '#fff';
+                ctx.fillRect(cw/2 - width/2, ch/2 - 2, width, 4);
+            } else {
+                ctx.fillRect(0,0,cw,ch);
+            }
+        }
+
+        // Bầu trời đêm & Lời nhắn
+        if(state === 'goodnight') {
+            ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, cw, ch);
+            starOpacity = Math.min(starOpacity + 0.003, 1);
+            
+            ctx.fillStyle = '#fff'; ctx.shadowBlur = 5; ctx.shadowColor = '#fff';
+            stars.forEach(s => {
+                s.size += s.twinkle; if(s.size > 2.5 || s.size < 0.5) s.twinkle *= -1;
+                ctx.globalAlpha = starOpacity * (0.3 + Math.random()*0.7);
+                ctx.beginPath(); ctx.arc(s.x, s.y, s.size, 0, Math.PI*2); ctx.fill();
+            });
+
+            ctx.globalAlpha = starOpacity; ctx.shadowBlur = 0;
+            let fontSize = Math.min(24, cw * 0.06); 
+            ctx.textAlign = 'center';
+            
+            let startY = ch/2 - (endMessage.length * 20);
+            endMessage.forEach((line, index) => {
+                if (index === endMessage.length - 1 && !line.includes("mèo MEO") && !line.includes("tự hào")) {
+                    ctx.font = `italic ${fontSize * 0.8}px "Segoe UI"`;
+                    ctx.fillStyle = '#777';
+                    ctx.fillText(line, cw/2, startY + index * 45 + 30);
+                } else if (line.includes("mèo MEO")) {
+                    ctx.font = `bold ${fontSize * 1.2}px "Comic Sans MS", cursive, sans-serif`;
+                    ctx.fillStyle = '#ff69b4';
+                    ctx.fillText(line, cw/2, startY + index * 45 + 10);
+                } else if (line.includes("tự hào")) {
+                    ctx.font = `italic ${fontSize * 0.7}px "Segoe UI"`;
+                    ctx.fillStyle = '#555'; 
+                    ctx.fillText(line, cw/2, startY + index * 45 + 30);
+                } else if (line.includes("Achievement")) {
+                    ctx.font = `bold ${fontSize * 0.9}px "Segoe UI"`;
+                    ctx.fillStyle = '#ff0'; 
+                    ctx.fillText(line, cw/2, startY + index * 45);
+                } else {
+                    ctx.font = `${fontSize}px "Segoe UI", Tahoma, Geneva, Verdana, sans-serif`;
+                    ctx.fillStyle = '#e0e0e0';
+                    ctx.fillText(line, cw/2, startY + index * 45);
+                }
+            });
+            ctx.globalAlpha = 1;
+        }
+    }
+
+    function loop() {
+        update(); draw(); requestAnimationFrame(loop);
+    }
+
+    loop();
+
+</script>
+</body>
+</html>
